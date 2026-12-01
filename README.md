@@ -25,8 +25,8 @@ CloudTalk MCP server is a [Model Context Protocol](https://modelcontextprotocol.
 
 The server registers 12 tools.
 
-| Tool | What it does |
-| --- | --- |
+| Tool                  | What it does                                        |
+| --------------------- | --------------------------------------------------- |
 | `who_am_i`            | Return identity of the connected CloudTalk account  |
 | `list_agents`         | List one page of agents                             |
 | `list_calls`          | List calls with date/status filters                 |
@@ -44,16 +44,16 @@ The server registers 12 tools.
 
 The server also registers three prompts and three read-only resources.
 
-| Prompt | What it does |
-| --- | --- |
-| `missed_call_review` | Review missed calls for the day and recommend follow-up actions. |
-| `call_quality_review` | Review call quality and content for a specific call. Takes a `call_id`. |
-| `agent_performance_brief` | Call volume and performance brief for all agents today. |
+| Prompt                    | What it does                                                            |
+| ------------------------- | ----------------------------------------------------------------------- |
+| `missed_call_review`      | Review missed calls for the day and recommend follow-up actions.        |
+| `call_quality_review`     | Review call quality and content for a specific call. Takes a `call_id`. |
+| `agent_performance_brief` | Call volume and performance brief for all agents today.                 |
 
-| Resource | What it holds |
-| --- | --- |
-| `cloudtalk://numbers` | Up to 100 assigned phone numbers. |
-| `cloudtalk://agents` | Up to 100 agents in your account. |
+| Resource                     | What it holds                                |
+| ---------------------------- | -------------------------------------------- |
+| `cloudtalk://numbers`        | Up to 100 assigned phone numbers.            |
+| `cloudtalk://agents`         | Up to 100 agents in your account.            |
 | `cloudtalk://security-notes` | Security notes for this server, as Markdown. |
 
 ## Requirements
@@ -92,11 +92,11 @@ uv run --locked cloudtalk-mcp-verify
 
 The server reads these environment variables. A variable set in the process environment takes precedence over a stored value.
 
-| Variable | Required | Default | Purpose |
-| --- | --- | --- | --- |
-| `CLOUDTALK_KEY_ID` | Yes | Stored value from setup | CloudTalk API key ID. |
-| `CLOUDTALK_KEY_SECRET` | Yes | Stored value from setup | CloudTalk API key secret. Sent with the key ID as HTTP Basic authentication. |
-| `CLOUDTALK_MCP_USE_KEYRING` | No | `1` | Set to `0` (or `false`, `no`, `off`) to skip the OS keyring and use the `.env` file fallback. |
+| Variable                    | Required | Default                 | Purpose                                                                                       |
+| --------------------------- | -------- | ----------------------- | --------------------------------------------------------------------------------------------- |
+| `CLOUDTALK_KEY_ID`          | Yes      | Stored value from setup | CloudTalk API key ID.                                                                         |
+| `CLOUDTALK_KEY_SECRET`      | Yes      | Stored value from setup | CloudTalk API key secret. Sent with the key ID as HTTP Basic authentication.                  |
+| `CLOUDTALK_MCP_USE_KEYRING` | No       | `1`                     | Set to `0` (or `false`, `no`, `off`) to skip the OS keyring and use the `.env` file fallback. |
 
 ## Usage with Claude Desktop
 
@@ -107,7 +107,13 @@ Add the server to Claude Desktop's configuration file (`~/Library/Application Su
   "mcpServers": {
     "cloudtalk": {
       "command": "uv",
-      "args": ["run", "--locked", "--directory", "/absolute/path/to/cloudtalk-mcp", "cloudtalk-mcp"]
+      "args": [
+        "run",
+        "--locked",
+        "--directory",
+        "/absolute/path/to/cloudtalk-mcp",
+        "cloudtalk-mcp"
+      ]
     }
   }
 }
@@ -121,13 +127,13 @@ Stdio is the default. Set `CLOUDTALK_MCP_TRANSPORT=streamable-http` to serve the
 
 > **Security: this endpoint has no authentication and no TLS.** Anyone who can reach the port can run every tool, including write and delete tools, with this server's vendor credentials. Keep the default loopback bind (`127.0.0.1`), or put the server behind an authenticating TLS proxy on a private network. `CLOUDTALK_MCP_ALLOWED_HOSTS` and `CLOUDTALK_MCP_ALLOWED_ORIGINS` protect against browser DNS rebinding, not against direct callers. A proxy in front of it needs connection and idle timeouts: a legacy-style `GET /mcp` with `Accept: text/event-stream` holds a stream open until the client disconnects.
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `CLOUDTALK_MCP_TRANSPORT` | `stdio` | `stdio` or `streamable-http`. A set but empty value selects `stdio`. |
-| `CLOUDTALK_MCP_HOST` | `127.0.0.1` | Bind address. `127.0.0.1`, `localhost` and `::1` use the SDK's built-in Host and Origin checks; any other value requires `CLOUDTALK_MCP_ALLOWED_HOSTS`. |
-| `PORT` | `8080` | Port; must be an integer. |
-| `CLOUDTALK_MCP_ALLOWED_HOSTS` | unset | Comma-separated `Host` header values accepted on a non-loopback bind, such as `mcp.example.com:8080` or `mcp.example.com:*`. |
-| `CLOUDTALK_MCP_ALLOWED_ORIGINS` | unset | Comma-separated `Origin` values accepted on a non-loopback bind, such as `https://client.example.com`. Requests without an `Origin` header are accepted; with this unset on a non-loopback bind, a request that carries an `Origin` header is rejected. |
+| Variable                        | Default     | Purpose                                                                                                                                                                                                                                                 |
+| ------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CLOUDTALK_MCP_TRANSPORT`       | `stdio`     | `stdio` or `streamable-http`. A set but empty value selects `stdio`.                                                                                                                                                                                    |
+| `CLOUDTALK_MCP_HOST`            | `127.0.0.1` | Bind address. `127.0.0.1`, `localhost` and `::1` use the SDK's built-in Host and Origin checks; any other value requires `CLOUDTALK_MCP_ALLOWED_HOSTS`.                                                                                                 |
+| `PORT`                          | `8080`      | Port; must be an integer.                                                                                                                                                                                                                               |
+| `CLOUDTALK_MCP_ALLOWED_HOSTS`   | unset       | Comma-separated `Host` header values accepted on a non-loopback bind, such as `mcp.example.com:8080` or `mcp.example.com:*`.                                                                                                                            |
+| `CLOUDTALK_MCP_ALLOWED_ORIGINS` | unset       | Comma-separated `Origin` values accepted on a non-loopback bind, such as `https://client.example.com`. Requests without an `Origin` header are accepted; with this unset on a non-loopback bind, a request that carries an `Origin` header is rejected. |
 
 CloudTalk credentials come from the same configuration as stdio (see [Configuration](#configuration)), never from the request.
 
@@ -139,22 +145,22 @@ Point the MCP client at `http://127.0.0.1:8080/mcp`.
 
 ## Error handling
 
-A failed tool call returns an MCP error result (`isError`) with a fixed message that starts with `Error executing tool <name>: `. The server never passes a CloudTalk response body, a request URL or a credential back to the client.
+A failed tool call returns an MCP error result (`isError`) with a fixed message that starts with `Error executing tool <name>:`. The server never passes a CloudTalk response body, a request URL or a credential back to the client.
 
-| Situation | What the tool returns |
-| --- | --- |
-| Credentials missing | "CloudTalk credentials are missing. Set CLOUDTALK_KEY_ID and CLOUDTALK_KEY_SECRET, or run cloudtalk-mcp-setup." |
-| HTTP 401 | "CloudTalk authorization was rejected; re-run cloudtalk-mcp-setup." |
-| HTTP 403 | "CloudTalk access denied: the connected account lacks permission for this action (or the authorization expired; re-run cloudtalk-mcp-setup if so)." |
-| HTTP 404 | "The requested CloudTalk record was not found." |
-| HTTP 429 | "CloudTalk rate limit reached. Retry after N seconds." N comes from the `Retry-After` header, or is 10 when the header is missing; an unusable value gives "Retry after a short delay." |
-| Redirect response | "CloudTalk API returned HTTP 302: unexpected redirect." (redirects are never followed) |
-| Other HTTP error statuses | "CloudTalk API returned HTTP 500: upstream service error." The reason is one fixed phrase chosen from the error code in the CloudTalk response: invalid request, record not found, permission denied, authorization rejected, rate limit exceeded, request validation failed, upstream service error or service unavailable; any other or missing code gives "request rejected". |
-| Success response that is not valid JSON | "CloudTalk API returned an unreadable response. Check the result in CloudTalk before retrying." |
-| Timeout or connection failure on a read | "CloudTalk connection failed. Check connectivity and try again." |
-| Timeout or connection failure on a write | "CloudTalk request could not be confirmed. The operation outcome is unknown. Check whether it completed before retrying." |
-| Invalid arguments | A message such as "Invalid arguments: 'limit' must be an integer from 1 to 100." |
-| Anything else | `Error executing tool <name>` with no detail. |
+| Situation                                | What the tool returns                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Credentials missing                      | "CloudTalk credentials are missing. Set CLOUDTALK_KEY_ID and CLOUDTALK_KEY_SECRET, or run cloudtalk-mcp-setup."                                                                                                                                                                                                                                                                  |
+| HTTP 401                                 | "CloudTalk authorization was rejected; re-run cloudtalk-mcp-setup."                                                                                                                                                                                                                                                                                                              |
+| HTTP 403                                 | "CloudTalk access denied: the connected account lacks permission for this action (or the authorization expired; re-run cloudtalk-mcp-setup if so)."                                                                                                                                                                                                                              |
+| HTTP 404                                 | "The requested CloudTalk record was not found."                                                                                                                                                                                                                                                                                                                                  |
+| HTTP 429                                 | "CloudTalk rate limit reached. Retry after N seconds." N comes from the `Retry-After` header, or is 10 when the header is missing; an unusable value gives "Retry after a short delay."                                                                                                                                                                                          |
+| Redirect response                        | "CloudTalk API returned HTTP 302: unexpected redirect." (redirects are never followed)                                                                                                                                                                                                                                                                                           |
+| Other HTTP error statuses                | "CloudTalk API returned HTTP 500: upstream service error." The reason is one fixed phrase chosen from the error code in the CloudTalk response: invalid request, record not found, permission denied, authorization rejected, rate limit exceeded, request validation failed, upstream service error or service unavailable; any other or missing code gives "request rejected". |
+| Success response that is not valid JSON  | "CloudTalk API returned an unreadable response. Check the result in CloudTalk before retrying."                                                                                                                                                                                                                                                                                  |
+| Timeout or connection failure on a read  | "CloudTalk connection failed. Check connectivity and try again."                                                                                                                                                                                                                                                                                                                 |
+| Timeout or connection failure on a write | "CloudTalk request could not be confirmed. The operation outcome is unknown. Check whether it completed before retrying."                                                                                                                                                                                                                                                        |
+| Invalid arguments                        | A message such as "Invalid arguments: 'limit' must be an integer from 1 to 100."                                                                                                                                                                                                                                                                                                 |
+| Anything else                            | `Error executing tool <name>` with no detail.                                                                                                                                                                                                                                                                                                                                    |
 
 Every CloudTalk request has a 30-second timeout. The server does not retry failed requests: it returns the message above and leaves any retry to you.
 
