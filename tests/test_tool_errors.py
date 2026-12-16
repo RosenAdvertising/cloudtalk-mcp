@@ -49,35 +49,35 @@ async def dispatch(tool: str, args: dict[str, Any] | None = None):
     [
         (
             302,
-            "Error executing tool who_am_i: CloudTalk API returned HTTP 302: unexpected redirect.",
+            "UPSTREAM_ERROR: CloudTalk API returned HTTP 302 (unexpected redirect). Try again later; the server does not retry on its own.",
         ),
         (
             401,
-            "Error executing tool who_am_i: CloudTalk authorization was rejected; re-run cloudtalk-mcp-setup.",
+            "AUTH_FAILED: CloudTalk authorization was rejected. Re-run cloudtalk-mcp-setup; do not retry with the same key.",
         ),
         (
             403,
-            "Error executing tool who_am_i: CloudTalk access denied: the connected account lacks permission for this action (or the authorization expired; re-run cloudtalk-mcp-setup if so).",
+            "PERMISSION_DENIED: The connected CloudTalk account lacks permission for this action. Ask a CloudTalk administrator for access, or re-run cloudtalk-mcp-setup if the key changed.",
         ),
         (
             404,
-            "Error executing tool get_contact: The requested CloudTalk record was not found.",
+            "NOT_FOUND: The requested CloudTalk record was not found. Look up a current ID with list_contacts, then try again.",
         ),
         (
             429,
-            "Error executing tool who_am_i: CloudTalk rate limit reached. Retry after 300 seconds.",
+            "RATE_LIMITED: CloudTalk rate limit reached and the server did not retry. Retry after 300 seconds.",
         ),
         (
             429,
-            "Error executing tool who_am_i: CloudTalk rate limit reached. Retry after a short delay.",
+            "RATE_LIMITED: CloudTalk rate limit reached and the server did not retry. Retry after a short delay.",
         ),
         (
             503,
-            "Error executing tool who_am_i: CloudTalk API returned HTTP 503: service unavailable.",
+            "UPSTREAM_ERROR: CloudTalk API returned HTTP 503 (service unavailable). Try again later; the server does not retry on its own.",
         ),
         (
             503,
-            "Error executing tool who_am_i: CloudTalk API returned HTTP 503: request rejected.",
+            "UPSTREAM_ERROR: CloudTalk API returned HTTP 503 (request rejected). Try again later; the server does not retry on its own.",
         ),
     ],
 )
@@ -109,7 +109,7 @@ async def test_missing_credentials_exact_dispatch_text(monkeypatch):
     )
     monkeypatch.setattr(server, "_client", CloudTalkClient)
     assert await dispatch("who_am_i") == (
-        "Error executing tool who_am_i: CloudTalk credentials are missing. Set "
+        "AUTH_FAILED: CloudTalk credentials are missing. Set "
         "CLOUDTALK_KEY_ID and CLOUDTALK_KEY_SECRET, or run cloudtalk-mcp-setup."
     )
 
@@ -122,8 +122,8 @@ async def test_transport_failure_write_warns_check_status(monkeypatch):
         lambda: client_for(error=requests.Timeout(PII)),
     )
     assert await dispatch("create_contact", {"first_name": "A"}) == (
-        "Error executing tool create_contact: CloudTalk request could not be confirmed. "
-        "The operation outcome is unknown. Check whether it completed before retrying."
+        "TIMEOUT: CloudTalk did not answer within 30 seconds and the operation "
+        "outcome is unknown. Check whether it completed before retrying."
     )
 
 
@@ -133,7 +133,7 @@ async def test_malformed_json_response_is_safe(monkeypatch):
         server, "_client", lambda: client_for(FakeResponse(200, invalid=True))
     )
     assert await dispatch("who_am_i") == (
-        "Error executing tool who_am_i: CloudTalk API returned an unreadable response. Check the result in CloudTalk before retrying."
+        "UPSTREAM_ERROR: CloudTalk API returned an unreadable response. Check the result in CloudTalk before retrying."
     )
 
 
@@ -142,7 +142,7 @@ async def test_schema_error_names_parameter_and_sanitizes_input(caplog):
     caplog.set_level(logging.INFO)
     actual = await dispatch("list_agents", {"limit": PII})
     assert actual == (
-        "Error executing tool list_agents: Invalid arguments: 'limit' must be an integer from 1 to 100."
+        "VALIDATION_ERROR: Invalid arguments for list_agents. 'limit' must be an integer from 1 to 100."
     )
     assert PII not in actual + caplog.text
 
@@ -180,7 +180,7 @@ async def test_unexpected_outer_error_does_not_adopt_safe_cause(monkeypatch, cap
 async def test_top_level_validation_names_expected_argument_shape():
     actual = await dispatch("list_calls", {"date_from": 42})
     assert actual == (
-        "Error executing tool list_calls: Invalid arguments: 'date_from' must be a string."
+        "VALIDATION_ERROR: Invalid arguments for list_calls. 'date_from' must be a string."
     )
 
 
@@ -239,12 +239,17 @@ def test_transport_failures_distinguish_read_and_write(method, write, error_type
     client = client_for(error=error_type(PII))
     with pytest.raises(Exception) as raised:
         client._request(method, "https://example.test/api")
-    expected = (
-        "outcome is unknown. Check whether it completed before retrying"
-        if write
-        else "connection failed. Check connectivity and try again"
-    )
+    timed_out = error_type is requests.Timeout
+    if write:
+        expected = "outcome is unknown. Check whether it completed before retrying"
+    elif timed_out:
+        expected = "did not answer within 30 seconds. Try again, or narrow the request"
+    else:
+        expected = "connection failed. Check connectivity and try again"
     assert expected in str(raised.value)
+    assert str(raised.value).startswith(
+        "TIMEOUT: " if timed_out else "UPSTREAM_ERROR: "
+    )
     assert PII not in str(raised.value)
 
 
@@ -280,7 +285,7 @@ async def test_resource_failure_has_fixed_text_and_no_exception_log(
             await server.mcp.read_resource("cloudtalk://numbers")
     assert (
         str(raised.value)
-        == "CloudTalk resource could not be read. Check connectivity and try again."
+        == "UPSTREAM_ERROR: CloudTalk resource could not be read. Check connectivity and try again."
     )
     assert PII not in caplog.text
 
@@ -339,7 +344,7 @@ async def test_unreadable_write_response_advises_checking_result(monkeypatch, ca
         actual = await dispatch("create_contact", {"first_name": "Example"})
     assert (
         actual
-        == "Error executing tool create_contact: CloudTalk API returned an unreadable response. Check the result in CloudTalk before retrying."
+        == "UPSTREAM_ERROR: CloudTalk API returned an unreadable response. Check the result in CloudTalk before retrying."
     )
     assert PII not in actual + caplog.text
 
@@ -352,7 +357,7 @@ async def test_retry_after_over_sixty_keeps_advice_without_sleep(monkeypatch):
         lambda: client_for(FakeResponse(429, headers={"Retry-After": "300"})),
     )
     assert await dispatch("who_am_i") == (
-        "Error executing tool who_am_i: CloudTalk rate limit reached. Retry after 300 seconds."
+        "RATE_LIMITED: CloudTalk rate limit reached and the server did not retry. Retry after 300 seconds."
     )
 
 
@@ -360,7 +365,7 @@ def test_redirect_response_is_not_returned_as_success():
     client = _bare_client(FakeResponse(302, {"success": True}))
     with pytest.raises(Exception) as raised:
         client._request("GET", "https://example.test/api")
-    assert "HTTP 302: unexpected redirect" in str(raised.value)
+    assert "HTTP 302 (unexpected redirect)" in str(raised.value)
 
 
 def test_setup_reads_secret_with_getpass(capsys, monkeypatch):

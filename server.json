@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.rosenadvertising/cloudtalk-mcp",
+  "description": "Read CloudTalk calls, agents and numbers, manage contacts and place outbound calls.",
+  "repository": {
+    "url": "https://github.com/RosenAdvertising/cloudtalk-mcp",
+    "source": "github"
+  },
+  "version": "0.3.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "cloudtalk-mcp",
+      "version": "0.3.0",
+      "transport": { "type": "stdio" },
+      "environmentVariables": [
+        {
+          "name": "CLOUDTALK_KEY_ID",
+          "description": "CloudTalk API Key ID from Settings > API",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "CLOUDTALK_KEY_SECRET",
+          "description": "CloudTalk API Key Secret from Settings > API",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}
