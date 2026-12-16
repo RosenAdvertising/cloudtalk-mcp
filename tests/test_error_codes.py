@@ -12,6 +12,7 @@ import pytest
 import requests
 from conftest import FakeResponse
 from mcp import Client
+from mcp.types import TextContent
 
 from cloudtalk_mcp import errors, server
 
@@ -22,6 +23,7 @@ MARKER = "synthetic-marker-private@example.com"
 async def _call(name: str, arguments: dict[str, Any]) -> tuple[bool, str]:
     async with Client(server.mcp, cache=None) as client:
         result = await client.call_tool(name, arguments)
+        assert isinstance(result.content[0], TextContent)
         return result.is_error, result.content[0].text
 
 

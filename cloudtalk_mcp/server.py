@@ -19,7 +19,7 @@ from mcp.server.mcpserver.exceptions import (
 )
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.exceptions import MCPError
-from mcp.types import INVALID_PARAMS, CallToolResult, TextContent, ToolAnnotations
+from mcp.types import INVALID_PARAMS, CallToolResult, TextContent, Tool, ToolAnnotations
 from pydantic import BeforeValidator, Field, ValidationError
 
 from . import __version__
@@ -160,7 +160,7 @@ CloudTalk call center. Read account details, agents, calls, contacts, numbers an
 
 Order: call `who_am_i` to check the connection. Take IDs from list tools first: `list_calls` gives the call ID for `get_call`, `list_contacts` gives the contact ID for contact reads, updates and deletes, and `list_agents` gives the agent ID for `initiate_call`.
 
-For paging, list tools take page (first page is {FIRST_PAGE}) and limit (default {DEFAULT_LIMIT}, maximum {MAX_LIMIT}). While meta.has_more is true or null, set page to meta.next_page and keep the same limit and filters. Without a page count, a short page ends the list. If paging stops early, label every count and list partial and state the pages and records read. A page with meta.truncated also requires a partial label.
+For paging, list tools take page (first page is {FIRST_PAGE}) and limit (default {DEFAULT_LIMIT}, maximum {MAX_LIMIT}). While meta.has_more is true or null, pass meta.next_page as the next page and keep the same limit and filters. Without a page count, a short page ends the list. If paging stops early, label every count and list partial and state the pages and records read. A page with meta.truncated also requires a partial label.
 
 CloudTalk filters `list_calls` by date_from, date_to (YYYY-MM-DD) and status. Always send both dates. Include missed calls on later pages. Page `list_agents` independently of calls when reporting by agent. Agents, contacts and numbers have no date or status filter, so filter locally. `get_call_statistics` shows live figures for today only.
 
@@ -206,23 +206,38 @@ ContactId = Annotated[
 
 # The four standard MCP hints are set explicitly on every tool.
 READ = ToolAnnotations(
-    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=True,
 )
 CREATE = ToolAnnotations(
-    readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True
+    read_only_hint=False,
+    destructive_hint=False,
+    idempotent_hint=False,
+    open_world_hint=True,
 )
 # An update overwrites stored values. Sending the same values again changes nothing more.
 UPDATE = ToolAnnotations(
-    readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=True,
+    open_world_hint=True,
 )
 # A repeated delete of the same ID is answered with NOT_FOUND, so it is not
 # declared idempotent.
 DELETE = ToolAnnotations(
-    readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=False,
+    open_world_hint=True,
 )
 # A phone call reaches a person outside the system and every repeat dials again.
 OUTBOUND = ToolAnnotations(
-    readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=False,
+    open_world_hint=True,
 )
 
 
@@ -510,10 +525,15 @@ def get_call_statistics() -> dict:
 _DELETE_PREFIXES = ("delete_", "remove_", "void_", "cancel_", "purge_")
 
 
-def _tool_class(tool) -> str:
+def _tool_hints(tool: Tool) -> ToolAnnotations:
+    if tool.annotations is None:
+        raise ValueError(f"Missing annotations for tool {tool.name}")
+    return tool.annotations
+
+
+def _tool_class(tool: Tool) -> str:
     """R, W or D, read from the registered annotations and the tool name."""
-    hints = tool.annotations
-    if hints.read_only_hint:
+    if _tool_hints(tool).read_only_hint:
         return "R"
     if tool.name.startswith(_DELETE_PREFIXES):
         return "D"
@@ -677,7 +697,7 @@ async def _safety_text() -> str:
     """Render the safety reference, with tool lists taken from the registry."""
     lines = []
     for tool in await mcp.list_tools():
-        hints = tool.annotations
+        hints = _tool_hints(tool)
         flags = ", ".join(
             str(flag).lower()
             for flag in (

@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 
 from mcp import Client
+from mcp.types import TextContent
 
 from cloudtalk_mcp import server
 
@@ -40,7 +41,12 @@ def fenced(text: str, language: str) -> list[str]:
 
 def first_column(text: str) -> list[str]:
     rows = [line for line in text.splitlines() if line.startswith("|")][2:]
-    return [re.search(r"`([^`]+)`", row.split("|")[1])[1] for row in rows]
+    names = []
+    for row in rows:
+        match = re.fullmatch(r"`([^`]+)`", row.split("|")[1].strip())
+        assert match, row
+        names.append(match[1])
+    return names
 
 
 def registry(kind: str) -> list:
@@ -69,9 +75,13 @@ def test_worked_read_and_its_result_sit_in_the_first_150_words() -> None:
 def test_worked_read_replays_against_the_synthetic_account(vendor) -> None:
     call = ast.parse(fenced(README, "text")[0].strip(), mode="eval").body
     assert isinstance(call, ast.Call) and not call.args
+    assert isinstance(call.func, ast.Name)
     name = call.func.id
-    arguments = {key.arg: ast.literal_eval(key.value) for key in call.keywords}
     assert name == "list_calls"
+    arguments = {}
+    for keyword in call.keywords:
+        assert keyword.arg is not None and keyword.arg not in arguments
+        arguments[keyword.arg] = ast.literal_eval(keyword.value)
     tool = next(tool for tool in registry("tools") if tool.name == name)
     assert tool.annotations.read_only_hint is True
     assert arguments.keys() <= tool.input_schema["properties"].keys()
@@ -81,6 +91,7 @@ def test_worked_read_replays_against_the_synthetic_account(vendor) -> None:
         async with Client(server.mcp, cache=None) as client:
             result = await client.call_tool(name, arguments)
             assert not result.is_error, result.content
+            assert isinstance(result.content[0], TextContent)
             return json.loads(result.content[0].text)
 
     assert asyncio.run(replay()) == json.loads(fenced(README, "json")[0])

@@ -4,7 +4,7 @@
 
 Intake teams can use a Model Context Protocol (MCP) client to review CloudTalk calls.
 
-Ask *“Which calls did we miss on 5 January 2026?”* The client can run this read.
+Ask _“Which calls did we miss on 5 January 2026?”_ The client can run this read.
 
 ```text
 list_calls(date_from="2026-01-05", date_to="2026-01-05", status="missed", limit=2)
@@ -177,20 +177,20 @@ The server registers 12 tools. R means read, W means write and D means delete.
 
 <!-- BEGIN tools -->
 
-| Tool                  | Class | What it does                                                                |
-| --------------------- | ----- | --------------------------------------------------------------------------- |
+| Tool                  | Class | What it does                                                                      |
+| --------------------- | ----- | --------------------------------------------------------------------------------- |
 | `who_am_i`            | R     | Check the connection and return the first agent's name, email, ID and agent count |
-| `list_agents`         | R     | List one page of agents                                                     |
-| `list_calls`          | R     | List one page of calls, filtered by date window and status                  |
-| `get_call`            | R     | Get one call's details, including recording and notes where present         |
-| `initiate_call`       | W     | Place an outbound call from an agent on a live phone line                   |
-| `list_contacts`       | R     | List one page of contacts, optionally narrowed by a keyword                 |
-| `get_contact`         | R     | Get one contact                                                             |
-| `create_contact`      | W     | Create a contact                                                            |
-| `update_contact`      | W     | Update a contact, overwriting the fields sent                               |
-| `delete_contact`      | D     | Delete a contact for good                                                   |
-| `list_numbers`        | R     | List one page of the account's phone numbers                                |
-| `get_call_statistics` | R     | Get live call-group statistics for today (answered, unanswered, abandon rate) |
+| `list_agents`         | R     | List one page of agents                                                           |
+| `list_calls`          | R     | List one page of calls, filtered by date window and status                        |
+| `get_call`            | R     | Get one call's details, including recording and notes where present               |
+| `initiate_call`       | W     | Place an outbound call from an agent on a live phone line                         |
+| `list_contacts`       | R     | List one page of contacts, optionally narrowed by a keyword                       |
+| `get_contact`         | R     | Get one contact                                                                   |
+| `create_contact`      | W     | Create a contact                                                                  |
+| `update_contact`      | W     | Update a contact, overwriting the fields sent                                     |
+| `delete_contact`      | D     | Delete a contact for good                                                         |
+| `list_numbers`        | R     | List one page of the account's phone numbers                                      |
+| `get_call_statistics` | R     | Get live call-group statistics for today (answered, unanswered, abandon rate)     |
 
 <!-- END tools -->
 
@@ -200,10 +200,10 @@ All three prompts describe read workflows. Each asks for the number of records r
 
 <!-- BEGIN prompts -->
 
-| Prompt                    | Arguments              | What it does                                                         |
-| ------------------------- | ---------------------- | -------------------------------------------------------------------- |
-| `missed_call_review`      | `date_from`, `date_to` | Rank the callers whose calls were missed in a date window            |
-| `call_quality_review`     | `call_id`              | Review one call and say what follow-up it needs                      |
+| Prompt                    | Arguments              | What it does                                                            |
+| ------------------------- | ---------------------- | ----------------------------------------------------------------------- |
+| `missed_call_review`      | `date_from`, `date_to` | Rank the callers whose calls were missed in a date window               |
+| `call_quality_review`     | `call_id`              | Review one call and say what follow-up it needs                         |
 | `agent_performance_brief` | `date_from`, `date_to` | Report call volume and outcomes per agent, with the calls actually read |
 
 <!-- END prompts -->
@@ -216,14 +216,14 @@ The first four resources use local reference data. The last two each read one pa
 
 <!-- BEGIN resources -->
 
-| Resource                       | Type     | What it holds                                                                   |
-| ------------------------------ | -------- | ------------------------------------------------------------------------------- |
+| Resource                       | Type     | What it holds                                                                     |
+| ------------------------------ | -------- | --------------------------------------------------------------------------------- |
 | `cloudtalk://capabilities`     | JSON     | Tool counts, each tool's class, group and paging contract, generated at read time |
-| `cloudtalk://guide/workflows`  | Markdown | ID lookups, filters per list tool, the paging rule and short recipes            |
-| `cloudtalk://reference/safety` | Markdown | Credentials, tool effects, error codes, retry and logging behaviour             |
-| `cloudtalk://security-notes`   | Markdown | Earlier address of the safety reference, kept with the same content             |
-| `cloudtalk://numbers`          | JSON     | First page of phone numbers, up to 100                                          |
-| `cloudtalk://agents`           | JSON     | First page of agents, up to 100                                                 |
+| `cloudtalk://guide/workflows`  | Markdown | ID lookups, filters per list tool, the paging rule and short recipes              |
+| `cloudtalk://reference/safety` | Markdown | Credentials, tool effects, error codes, retry and logging behaviour               |
+| `cloudtalk://security-notes`   | Markdown | Earlier address of the safety reference, kept with the same content               |
+| `cloudtalk://numbers`          | JSON     | First page of phone numbers, up to 100                                            |
+| `cloudtalk://agents`           | JSON     | First page of agents, up to 100                                                   |
 
 <!-- END resources -->
 
@@ -247,12 +247,12 @@ Stdio is the default. Set `CLOUDTALK_MCP_TRANSPORT=streamable-http` to serve the
 
 > **Security: this endpoint has no authentication and no TLS.** Anyone who can reach the port can run every tool, including write and delete tools, with this server's CloudTalk credentials. Keep the default loopback bind (`127.0.0.1`), or put the server behind your own authenticating TLS proxy on a private network. `CLOUDTALK_MCP_ALLOWED_HOSTS` and `CLOUDTALK_MCP_ALLOWED_ORIGINS` protect against browser DNS rebinding. They do not authenticate callers. Set connection and idle timeouts on the proxy because a legacy-style `GET /mcp` with `Accept: text/event-stream` holds a stream open until the client disconnects.
 
-| Variable                        | Default     | Purpose                                                                                                                                                                                                     |
-| ------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CLOUDTALK_MCP_TRANSPORT`       | `stdio`     | `stdio` or `streamable-http`. A set but empty value selects `stdio`.                                                                                                                                        |
-| `CLOUDTALK_MCP_HOST`            | `127.0.0.1` | Bind address. `127.0.0.1`, `localhost` and `::1` use the SDK's built-in Host and Origin checks; any other value requires `CLOUDTALK_MCP_ALLOWED_HOSTS`.                                                      |
-| `PORT`                          | `8080`      | Port; must be an integer.                                                                                                                                                                                   |
-| `CLOUDTALK_MCP_ALLOWED_HOSTS`   | unset       | Comma-separated `Host` header values accepted on a non-loopback bind, such as `mcp.example.com:8080` or `mcp.example.com:*`.                                                                                |
+| Variable                        | Default     | Purpose                                                                                                                                                                                                                                                 |
+| ------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CLOUDTALK_MCP_TRANSPORT`       | `stdio`     | `stdio` or `streamable-http`. A set but empty value selects `stdio`.                                                                                                                                                                                    |
+| `CLOUDTALK_MCP_HOST`            | `127.0.0.1` | Bind address. `127.0.0.1`, `localhost` and `::1` use the SDK's built-in Host and Origin checks; any other value requires `CLOUDTALK_MCP_ALLOWED_HOSTS`.                                                                                                 |
+| `PORT`                          | `8080`      | Port; must be an integer.                                                                                                                                                                                                                               |
+| `CLOUDTALK_MCP_ALLOWED_HOSTS`   | unset       | Comma-separated `Host` header values accepted on a non-loopback bind, such as `mcp.example.com:8080` or `mcp.example.com:*`.                                                                                                                            |
 | `CLOUDTALK_MCP_ALLOWED_ORIGINS` | unset       | Comma-separated `Origin` values accepted on a non-loopback bind, such as `https://client.example.com`. Requests without an `Origin` header are accepted; with this unset on a non-loopback bind, a request that carries an `Origin` header is rejected. |
 
 CloudTalk credentials come from the same configuration as stdio, never from the request.
@@ -289,16 +289,16 @@ A credential already present in the server process environment takes precedence.
 
 For expected failures the tool returns an MCP error result (`isError`) in the form `CODE: what happened. What to do next.` Error messages omit CloudTalk response bodies, request addresses and credentials.
 
-| Code                | When it appears                                                                   | What to do                                                     |
-| ------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `AUTH_FAILED`       | Credentials are missing, or CloudTalk answered HTTP 401                           | Run `cloudtalk-mcp-setup` again. Do not retry with the same key. |
-| `PERMISSION_DENIED` | CloudTalk answered HTTP 403                                                       | Ask a CloudTalk administrator for access.                      |
-| `NOT_FOUND`         | CloudTalk answered HTTP 404                                                       | Look the ID up again with the list tool named in the message.  |
-| `VALIDATION_ERROR`  | An argument failed a local check, or CloudTalk answered HTTP 400 or 422           | Fix the argument named in the message, or the value format.    |
-| `RATE_LIMITED`      | CloudTalk answered HTTP 429                                                       | Wait the time in the message (10 seconds when CloudTalk names none), then retry once. |
-| `UPSTREAM_ERROR`    | Another HTTP error, a redirect, an unreadable response or a failed connection     | Try again later. After a write, check the result in CloudTalk first. |
-| `TIMEOUT`           | No answer within 30 seconds                                                       | Retry a read. After a write, check the result in CloudTalk first. |
-| `UNSUPPORTED`       | CloudTalk answered HTTP 405 or 501                                                | Do not retry. Check what your CloudTalk plan includes.         |
+| Code                | When it appears                                                               | What to do                                                                            |
+| ------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `AUTH_FAILED`       | Credentials are missing, or CloudTalk answered HTTP 401                       | Run `cloudtalk-mcp-setup` again. Do not retry with the same key.                      |
+| `PERMISSION_DENIED` | CloudTalk answered HTTP 403                                                   | Ask a CloudTalk administrator for access.                                             |
+| `NOT_FOUND`         | CloudTalk answered HTTP 404                                                   | Look the ID up again with the list tool named in the message.                         |
+| `VALIDATION_ERROR`  | An argument failed a local check, or CloudTalk answered HTTP 400 or 422       | Fix the argument named in the message, or the value format.                           |
+| `RATE_LIMITED`      | CloudTalk answered HTTP 429                                                   | Wait the time in the message (10 seconds when CloudTalk names none), then retry once. |
+| `UPSTREAM_ERROR`    | Another HTTP error, a redirect, an unreadable response or a failed connection | Try again later. After a write, check the result in CloudTalk first.                  |
+| `TIMEOUT`           | No answer within 30 seconds                                                   | Retry a read. After a write, check the result in CloudTalk first.                     |
+| `UNSUPPORTED`       | CloudTalk answered HTTP 405 or 501                                            | Do not retry. Check what your CloudTalk plan includes.                                |
 
 Anything unexpected returns `Error executing tool <name>` with no detail. The server sends each request once and leaves any retry to you.
 

@@ -69,8 +69,10 @@ def repository_text_files():
 def test_version_agrees_in_package_project_lock_and_server() -> None:
     project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
-    declared = re.search(r'(?m)^version = "([^"]+)"$', project)[1]
-    locked = re.search(r'(?m)^name = "cloudtalk-mcp"\nversion = "([^"]+)"$', lock)[1]
+    project_version = re.search(r'(?m)^version = "([^"]+)"$', project)
+    lock_version = re.search(r'(?m)^name = "cloudtalk-mcp"\nversion = "([^"]+)"$', lock)
+    assert project_version and lock_version
+    declared, locked = project_version[1], lock_version[1]
 
     assert declared == locked == cloudtalk_mcp.__version__ == server.mcp.version
     assert re.fullmatch(r"0\.3\.0", declared)

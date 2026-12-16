@@ -16,6 +16,7 @@ import pytest
 from conftest import BULK_CALLS, WINDOW_END, WINDOW_START, FakeResponse
 from mcp import Client
 from mcp.shared.exceptions import MCPError
+from mcp.types import GetPromptResult, TextContent
 
 from cloudtalk_mcp import server
 
@@ -35,6 +36,7 @@ async def _walk(
                 tool, {**arguments, "page": page, "limit": limit}
             )
             assert not result.is_error, result.content
+            assert isinstance(result.content[0], TextContent)
             body = json.loads(result.content[0].text)
             pages.append(body)
             meta = body["meta"]
@@ -54,7 +56,10 @@ def ids(pages: list[dict[str, Any]], key: str) -> list[str]:
 
 def prompt_text(name: str, arguments: dict[str, str]) -> str:
     result = asyncio.run(server.mcp.get_prompt(name, arguments))
-    return result.messages[0].content.text
+    assert isinstance(result, GetPromptResult)
+    content = result.messages[0].content
+    assert isinstance(content, TextContent)
+    return content.text
 
 
 def section(text: str, heading: str) -> str:

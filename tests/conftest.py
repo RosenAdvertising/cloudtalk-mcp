@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 import requests
 from mcp import Client
+from mcp.types import TextContent
 
 from cloudtalk_mcp import server
 from cloudtalk_mcp.client import CloudTalkClient
@@ -254,6 +255,7 @@ def gold_adapter(vendor, tmp_path):
                 finally:
                     vendor.failure = None
                 assert result.is_error
+                assert isinstance(result.content[0], TextContent)
                 return result.content[0].text
 
             yield SimpleNamespace(

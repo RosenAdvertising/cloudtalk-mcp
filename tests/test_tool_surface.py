@@ -8,6 +8,7 @@ import re
 
 import pytest
 from mcp import Client
+from mcp.types import InputRequiredResult
 
 from cloudtalk_mcp import __version__, server
 from cloudtalk_mcp.errors import ERROR_CODES, REQUEST_TIMEOUT_SECONDS
@@ -40,7 +41,11 @@ def tools() -> dict:
 
 
 def read(uri: str) -> str:
-    return next(iter(asyncio.run(server.mcp.read_resource(uri)))).content
+    result = asyncio.run(server.mcp.read_resource(uri))
+    assert not isinstance(result, InputRequiredResult)
+    content = next(iter(result)).content
+    assert isinstance(content, str)
+    return content
 
 
 def test_every_tool_sets_the_four_standard_hints_explicitly() -> None:
@@ -166,6 +171,7 @@ def test_list_tools_share_one_bounded_paging_contract() -> None:
 
 def test_instructions_fit_the_limits_and_use_the_code_constants() -> None:
     text = server.mcp.instructions
+    assert text is not None
     lead = text.split("\n\n", 1)[0]
     assert len(text) <= 4096 and len(text.encode()) <= 4096
     assert 0 < len(lead) <= 512
@@ -243,6 +249,7 @@ def test_live_resources_state_their_cap_and_read_one_page(vendor, uri: str) -> N
         for item in asyncio.run(server.mcp.list_resources())
         if str(item.uri) == uri
     )
+    assert resource.description is not None
     assert f"up to {server.RESOURCE_LIMIT}" in resource.description
     assert not re.match(r"\s*all\b", resource.description, re.I)
 
