@@ -4,7 +4,6 @@ The transport boundary is replaced, so rejected identifiers must fail before
 any HTTP call, including a preliminary read in a merge/update operation.
 """
 
-import inspect
 from unittest.mock import Mock
 
 import pytest
@@ -20,37 +19,17 @@ CASES = [
 ]
 
 
-def client_and_arguments(method):
+def client_and_arguments(method, monkeypatch):
     client = object.__new__(CloudTalkClient)
+    client.session = requests.Session()
     response = requests.Response()
     response.status_code = 200
     response._content = b'{"id": "normal-id", "success": true}'
-    request = Mock(return_value={"id": "normal-id", "success": True})
+    request = Mock(wraps=client._request)
     send = Mock(return_value=response)
-    client._request = request
-    client._send = send
-    kwargs = {}
-    for key, param in inspect.signature(getattr(client, method)).parameters.items():
-        if param.default is not inspect.Parameter.empty or param.kind in (
-            inspect.Parameter.VAR_KEYWORD,
-            inspect.Parameter.VAR_POSITIONAL,
-        ):
-            continue
-        annotation = str(param.annotation)
-        if "dict" in annotation or key in {"body", "fields", "overlay"}:
-            kwargs[key] = {"name": "probe"}
-        elif "int" in annotation:
-            kwargs[key] = 1
-        else:
-            kwargs[key] = "normal-id"
-    if "resource" in kwargs:
-        kwargs["resource"] = "matters"
-    if "path" in kwargs:
-        kwargs["path"] = "/tasks"
-    if method == "tag_call":
-        kwargs["tag_ids"] = [1]
-    if method == "update_contact" and CloudTalkClient.__name__ == "CloudTalkClient":
-        kwargs["first_name"] = "probe"
+    monkeypatch.setattr(client, "_request", request)
+    monkeypatch.setattr(client.session, "request", send)
+    kwargs = {"first_name": "probe"} if method == "update_contact" else {}
     return client, kwargs, request, send
 
 
@@ -59,8 +38,8 @@ def client_and_arguments(method):
     "value",
     ["", ".", "..", "a/../b", "%2e%2e", "a?b", "a#b", "a\\b", " ", "a\n", None, True],
 )
-def test_invalid_path_id_never_reaches_transport(method, parameter, value):
-    client, kwargs, request, send = client_and_arguments(method)
+def test_invalid_path_id_never_reaches_transport(method, parameter, value, monkeypatch):
+    client, kwargs, request, send = client_and_arguments(method, monkeypatch)
     kwargs[parameter] = value
     with pytest.raises(Exception) as caught:
         getattr(client, method)(**kwargs)
@@ -75,10 +54,12 @@ def test_invalid_path_id_never_reaches_transport(method, parameter, value):
 @pytest.mark.parametrize(
     "value", ["normal-id", "550e8400-e29b-41d4-a716-446655440000", "123", 123]
 )
-def test_normal_path_id_reaches_transport(method, parameter, value):
-    client, kwargs, request, send = client_and_arguments(method)
+def test_normal_path_id_reaches_transport(method, parameter, value, monkeypatch):
+    client, kwargs, request, send = client_and_arguments(method, monkeypatch)
     kwargs[parameter] = value
     getattr(client, method)(**kwargs)
-    calls = request.call_args_list + send.call_args_list
-    assert calls
-    assert any(str(value) in str(call) for call in calls)
+    assert request.called
+    assert any(
+        call.args[1].rsplit("/", 1)[-1].removesuffix(".json") == str(value)
+        for call in send.call_args_list
+    )
