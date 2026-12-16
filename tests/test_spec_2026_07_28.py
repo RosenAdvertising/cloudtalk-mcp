@@ -195,9 +195,12 @@ def test_cacheable_results_are_complete_private_and_deterministic() -> None:
     assert all(tool["inputSchema"]["type"] == "object" for tool in first_tools["tools"])
     assert len(prompts["prompts"]) == 3
     assert [item["uri"] for item in resources["resources"]] == [
+        "cloudtalk://capabilities",
+        "cloudtalk://guide/workflows",
+        "cloudtalk://reference/safety",
+        "cloudtalk://security-notes",
         "cloudtalk://numbers",
         "cloudtalk://agents",
-        "cloudtalk://security-notes",
     ]
     assert templates["resourceTemplates"] == []
 

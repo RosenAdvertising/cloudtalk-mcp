@@ -11,13 +11,16 @@ import requests
 
 from cloudtalk_mcp import credentials
 from cloudtalk_mcp.errors import (
+    REQUEST_TIMEOUT_SECONDS,
     AuthorizationError,
-    CloudTalkToolError,
+    InvalidArgumentError,
     MissingCredentialsError,
     NotFoundError,
     PermissionDeniedError,
     RateLimitError,
+    RejectedRequestError,
     TransportError,
+    UnsupportedOperationError,
     UpstreamHTTPError,
     UpstreamResponseError,
 )
@@ -27,7 +30,10 @@ ANALYTICS_BASE_URL = "https://analytics-api.cloudtalk.io/api"
 logger = logging.getLogger(__name__)
 
 
-def _retry_hint(resp, default=10):
+DEFAULT_RETRY_AFTER_SECONDS = 10
+
+
+def _retry_hint(resp, default=DEFAULT_RETRY_AFTER_SECONDS):
     try:
         raw = resp.headers.get("Retry-After", default)
         numeric = float(raw)
@@ -81,30 +87,54 @@ def _json_response(resp):
         raise UpstreamResponseError() from None
 
 
-def _cap_response_data(response: Any, limit: int) -> Any:
-    """Defensively cap a list response even if the upstream API over-returns."""
+def _cap_response_data(response: Any, limit: int, *, page: int = 1) -> dict:
+    """Bound the page and add coverage metadata without mutating vendor data."""
     if not isinstance(response, dict):
-        return response
+        raise UpstreamResponseError()
+    nested = response.get("responseData")
+    container = (
+        nested
+        if isinstance(nested, dict) and isinstance(nested.get("data"), list)
+        else response
+    )
+    rows = container.get("data")
+    if not isinstance(rows, list):
+        raise UpstreamResponseError()
 
-    response_data = response.get("responseData")
-    if isinstance(response_data, dict) and isinstance(response_data.get("data"), list):
-        capped_response = dict(response)
-        capped_data = dict(response_data)
-        capped_data["data"] = response_data["data"][:limit]
-        capped_response["responseData"] = capped_data
-        return capped_response
+    data = rows[:limit]
+    page_count = container.get("pageCount")
+    # An explicit next page wins even when the vendor returned a short page.
+    # Without a page count, a full page leaves coverage unknown.
+    has_more: bool | None = None
+    if type(page_count) is int and page_count >= page:
+        has_more = page < page_count
+    elif len(data) < limit:
+        has_more = False
+    meta: dict[str, Any] = {
+        "returned": len(data),
+        "requested_limit": limit,
+        "page": page,
+        "has_more": has_more,
+    }
+    if has_more is not False:
+        meta["next_page"] = page + 1
+    if len(rows) > limit:
+        meta["truncated"] = True
+        meta["hint"] = (
+            "Report partial coverage. Narrow the query or increase the limit."
+        )
 
-    if isinstance(response.get("data"), list):
-        capped_response = dict(response)
-        capped_response["data"] = response["data"][:limit]
-        return capped_response
-    return response
+    bounded = {**container, "data": data}
+    if container is response:
+        return {**bounded, "meta": meta}
+    return {**response, "responseData": bounded, "meta": meta}
 
 
 def _path_id(value, parameter: str) -> str:
     """Validate a plain identifier before URL quoting or any HTTP request."""
     expected = (
-        "a non-empty plain identifier (ASCII letters, digits, -, _, ., ~); not . or .."
+        "a non-empty plain identifier of ASCII letters, digits, hyphens, "
+        "underscores, periods or tildes that is not a lone dot or a double dot"
     )
     if (
         isinstance(value, bool)
@@ -112,8 +142,7 @@ def _path_id(value, parameter: str) -> str:
         or str(value) in {".", ".."}
         or re.fullmatch(r"[A-Za-z0-9._~-]+", str(value)) is None
     ):
-        message = f"Invalid argument '{parameter}': use {expected}."
-        raise CloudTalkToolError(message)
+        raise InvalidArgumentError(parameter, expected)
     return quote(str(value), safe="")
 
 
@@ -129,7 +158,7 @@ class CloudTalkClient:
             raise MissingCredentialsError() from None
         basic_auth = base64.b64encode(f"{key_id}:{key_secret}".encode()).decode()
         self.session = requests.Session()
-        self.timeout = 30
+        self.timeout = REQUEST_TIMEOUT_SECONDS
         self.session.headers.update(
             {
                 "Authorization": f"Basic {basic_auth}",
@@ -155,23 +184,26 @@ class CloudTalkClient:
         url: str,
         params: dict[str, Any] | None = None,
         json_body: Any = None,
+        lookup: str = "",
     ) -> Any:
+        write = method.upper() not in {"GET", "HEAD", "OPTIONS"}
         try:
             resp = self.session.request(
                 method,
                 url,
                 params=params,
                 json=json_body,
-                timeout=getattr(self, "timeout", 30),
+                timeout=getattr(self, "timeout", REQUEST_TIMEOUT_SECONDS),
                 allow_redirects=False,
             )
+        except requests.Timeout:
+            logger.warning("cloudtalk_request_rejected reason=transport_timeout")
+            raise TransportError(write=write, timeout=True) from None
         except requests.RequestException:
             logger.warning(
                 "cloudtalk_request_rejected reason=transport_error",
             )
-            raise TransportError(
-                write=method.upper() not in {"GET", "HEAD", "OPTIONS"}
-            ) from None
+            raise TransportError(write=write) from None
         if resp.status_code == 401:
             logger.warning(
                 "cloudtalk_request_rejected reason=upstream_unauthorized status_code=%s",
@@ -184,7 +216,7 @@ class CloudTalkClient:
             )
             raise PermissionDeniedError() from None
         if resp.status_code == 404:
-            raise NotFoundError() from None
+            raise NotFoundError(lookup) from None
         if resp.status_code == 429:
             raise RateLimitError(_retry_hint(resp)) from None
         if 300 <= resp.status_code < 400:
@@ -195,6 +227,12 @@ class CloudTalkClient:
             raise UpstreamHTTPError(resp.status_code, "unexpected redirect") from None
         if resp.status_code == 204:
             return {"success": True}
+        if resp.status_code in {405, 501}:
+            logger.warning(
+                "cloudtalk_request_rejected reason=unsupported_operation status_code=%s",
+                resp.status_code,
+            )
+            raise UnsupportedOperationError(resp.status_code) from None
         if not resp.ok:
             reason = _safe_vendor_reason(resp)
             logger.warning(
@@ -202,20 +240,24 @@ class CloudTalkClient:
                 resp.status_code,
                 reason,
             )
+            if resp.status_code in {400, 422}:
+                raise RejectedRequestError(resp.status_code, reason) from None
             raise UpstreamHTTPError(resp.status_code, reason) from None
         return _json_response(resp)
 
-    def get(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        return self._request("GET", self._url(path), params=params)
+    def get(
+        self, path: str, params: dict[str, Any] | None = None, lookup: str = ""
+    ) -> Any:
+        return self._request("GET", self._url(path), params=params, lookup=lookup)
 
-    def post(self, path: str, body: Any = None) -> Any:
-        return self._request("POST", self._url(path), json_body=body)
+    def post(self, path: str, body: Any = None, lookup: str = "") -> Any:
+        return self._request("POST", self._url(path), json_body=body, lookup=lookup)
 
     def put(self, path: str, body: Any = None) -> Any:
         return self._request("PUT", self._url(path), json_body=body)
 
-    def delete(self, path: str) -> Any:
-        return self._request("DELETE", self._url(path))
+    def delete(self, path: str, lookup: str = "") -> Any:
+        return self._request("DELETE", self._url(path), lookup=lookup)
 
     # --- Identity ---
 
@@ -237,7 +279,7 @@ class CloudTalkClient:
 
     def list_agents(self, page=1, limit=25):
         response = self.get("/agents/index", params={"page": page, "limit": limit})
-        return _cap_response_data(response, limit)
+        return _cap_response_data(response, limit, page=page)
 
     # --- Calls ---
 
@@ -250,16 +292,16 @@ class CloudTalkClient:
         if status:
             params["status"] = status
         response = self.get("/calls/index", params=params)
-        return _cap_response_data(response, limit)
+        return _cap_response_data(response, limit, page=page)
 
     def get_call(self, call_id):
-        """Get comprehensive call details from the analytics API."""
+        """Get one call's details from the analytics API."""
         url = self._analytics_url(f"calls/{_path_id(call_id, 'call_id')}")
-        return self._request("GET", url)
+        return self._request("GET", url, lookup="list_calls")
 
     def initiate_call(self, agent_id, callee_number):
         body = {"agent_id": agent_id, "callee_number": callee_number}
-        return self.post("/calls/create", body=body)
+        return self.post("/calls/create", body=body, lookup="list_agents")
 
     # --- Contacts ---
 
@@ -268,10 +310,13 @@ class CloudTalkClient:
         if query:
             params["keyword"] = query
         response = self.get("/contacts/index", params=params)
-        return _cap_response_data(response, limit)
+        return _cap_response_data(response, limit, page=page)
 
     def get_contact(self, contact_id):
-        return self.get(f"/contacts/show/{_path_id(contact_id, 'contact_id')}")
+        return self.get(
+            f"/contacts/show/{_path_id(contact_id, 'contact_id')}",
+            lookup="list_contacts",
+        )
 
     def create_contact(self, first_name, last_name="", phone="", email=""):
         # API requires a single `name` field; phone/email are array sub-objects.
@@ -298,17 +343,22 @@ class CloudTalkClient:
         if not body:
             return {"success": True, "message": "No fields to update"}
         return self.post(
-            f"/contacts/edit/{_path_id(contact_id, 'contact_id')}", body=body
+            f"/contacts/edit/{_path_id(contact_id, 'contact_id')}",
+            body=body,
+            lookup="list_contacts",
         )
 
     def delete_contact(self, contact_id):
-        return self.delete(f"/contacts/delete/{_path_id(contact_id, 'contact_id')}")
+        return self.delete(
+            f"/contacts/delete/{_path_id(contact_id, 'contact_id')}",
+            lookup="list_contacts",
+        )
 
     # --- Numbers ---
 
     def list_numbers(self, page=1, limit=25):
         response = self.get("/numbers/index", params={"page": page, "limit": limit})
-        return _cap_response_data(response, limit)
+        return _cap_response_data(response, limit, page=page)
 
     # --- Statistics ---
 
